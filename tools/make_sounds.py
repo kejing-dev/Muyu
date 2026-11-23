@@ -5,6 +5,9 @@ takes.json: {"small": [{"file": "...mp3", "hit": 0, "note": "..."}, ...], "mid":
              "tick": {"file": "...", "hit": 4}}
 Needs numpy, scipy, miniaudio (mp3 decode; no ffmpeg on the factory PCs).
 
+v0.1.3 (QA #3 q3-1): pitch is read from the whole sound and every take must keep >= 55 % of its energy within
+±1 semitone of the fish's pitch (else the script stops); each fish gets the same gentle +6 dB body resonance at its pitch.
+
 v0.1.2 (QA #2 q2-1「每只木鱼听着是同一件乐器」): every take of a fish is resampled so its dominant mode sits on the
 fish's own pitch (takes.json "pitch": small 1850 / mid 1150 / large 700 Hz; takes are assigned so the shifts stay small),
 so the variety is timbre, attack and decay, the ±5 % jitter and strike strength, never a pitch jump.
@@ -13,7 +16,7 @@ Per take (v0.1.1, user 2026-11-22「声音不好听，不真实，也没有 vari
 with a 60 ms fade; warm EQ: 140 Hz high-pass, -3 dB at 320 Hz (boxy low end), -5 dB at 3.8 kHz (harsh click), 6 kHz
 low-pass; then two renders: hard (as is) and soft (2.6 kHz low-pass, the darker sound of a lighter strike). All takes of
 a fish are matched on the RMS of their first 120 ms, then the whole fish is scaled so the loudest hard take peaks at
--1 dBFS and lifted 4 dB, takes that would pass -1 dBFS get a soft tanh knee (soft renders keep their relative level, they play at lower volume anyway).
+-1 dBFS and lifted 2 dB, takes that would pass -1 dBFS get a soft tanh knee (soft renders keep their relative level, they play at lower volume anyway).
 """
 import json
 import os
@@ -76,7 +79,7 @@ def cut(x, start, ms):
     return y
 
 
-LIFT = 10 ** (4 / 20)
+LIFT = 10 ** (2 / 20)
 CEIL = 10 ** (-1 / 20)
 
 
@@ -101,12 +104,25 @@ def write(path, x):
 
 
 def f0(x):
-    """Dominant mode of the strike (first 150 ms, 300-4000 Hz): what the ear hears as the block's pitch."""
-    seg = x[: int(0.15 * SR)]
-    S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), n=1 << 16))
-    fr = np.fft.rfftfreq(1 << 16, 1 / SR)
+    """v0.1.3 (QA #3 q3-1): the pitch of the WHOLE sound — the peak of the full clip's energy spectrum, 300-4000 Hz.
+    (v0.1.2 read only the first 150 ms; a woodblock whose attack rang at 1850 Hz but whose body rang at 1346 Hz slipped
+    through.)"""
+    S = np.abs(np.fft.rfft(x, n=1 << 17)) ** 2
+    fr = np.fft.rfftfreq(1 << 17, 1 / SR)
     band = (fr >= 300) & (fr <= 4000)
     return float(fr[band][np.argmax(S[band])])
+
+
+def concentration(x, pitch):
+    """Share of the whole sound's energy (>= 100 Hz) within ±1 semitone of [pitch]."""
+    S = np.abs(np.fft.rfft(x, n=1 << 17)) ** 2
+    fr = np.fft.rfftfreq(1 << 17, 1 / SR)
+    band = (fr >= pitch * 2 ** (-1 / 12)) & (fr <= pitch * 2 ** (1 / 12))
+    return float(S[band].sum() / S[fr >= 100].sum())
+
+
+MIN_CONCENTRATION = 0.55
+BODY_DB = 6.0
 
 
 def to_pitch(x, target):
@@ -147,8 +163,13 @@ def main(spec_path, out_dir, kt_path):
             y = y[: int(0.9 * SR)]
             fd = int(0.06 * SR)
             y[-fd:] *= np.linspace(1, 0, fd)
+            # the fish's body: a gentle resonance at its own pitch, the same for every take of that fish
+            y = peaking(y, target, BODY_DB, 2.5)
             after = f0(y)
-            report.append((size, os.path.basename(sp['file']), sp.get('hit', sp.get('at')), before, after, 12 * np.log2(ratio)))
+            conc = concentration(y, target)
+            if conc < MIN_CONCENTRATION or abs(12 * np.log2(after / target)) > 0.5:
+                raise SystemExit(f'take {sp} for {size} rejected: {after:.0f} Hz, {conc:.2f} of its energy at {target} Hz')
+            report.append((size, os.path.basename(sp['file']), sp.get('hit', sp.get('at')), before, after, 12 * np.log2(ratio), conc))
             hard.append(y)
         rms = [np.sqrt(np.mean(h[: int(0.12 * SR)] ** 2)) for h in hard]
         ref = np.median(rms)
@@ -162,7 +183,7 @@ def main(spec_path, out_dir, kt_path):
             print('%-6s take %d  %.3fs  peak %.1f dBFS  <- %s hit %d' % (size, n, len(h) / SR, 20 * np.log10(np.abs(h).max()), os.path.basename(spec[size][n - 1]['file']), spec[size][n - 1].get('hit', 0)))
         counts[size] = len(hard)
     for r in report:
-        print('PITCH %-6s %-55s hit %-5s %7.1f Hz -> %7.1f Hz (%+5.1f st)' % r)
+        print('PITCH %-6s %-55s hit %-5s %7.1f Hz -> %7.1f Hz (%+5.1f st) energy@pitch %.2f' % r)
     t = take(spec['tick'], cache)[: int(0.09 * SR)]
     f = int(0.03 * SR)
     t[-f:] *= np.linspace(1, 0, f)

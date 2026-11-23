@@ -13,7 +13,7 @@ import kotlin.math.sqrt
  * Loudness evidence (design `sound.loudness`, ui_gates口径): 30 s of the middle zone at 120 bpm on the default fish at
  * the default volume (高 100 %, tap strength 0.85 → [MuAudio.strength]), mixed from the hard takes the app plays
  * (res/raw, [SoundBank]). Rendered, not a recording (the emulator runs with -no-audio, 2026-11-21 rule).
- * Writes app/build/loudness/loudness-0.1.2.wav and checks voiced RMS >= -20 dBFS, peak <= -1 dBFS; also renders 5 fast
+ * Writes app/build/loudness/loudness-0.1.3.wav and checks voiced RMS >= -20 dBFS, peak <= -1 dBFS; also renders 5 fast
  * repeated taps per fish to check the peaks stay level (sound.rateLimit, ≤ 1 dB apart).
  */
 class LoudnessTest {
@@ -58,7 +58,7 @@ class LoudnessTest {
         // SoundPool sums voices; a strike every 0.5 s overlaps the 1 s tail of the last one, so check the sum too
         val (rms, peak) = levels(out)
         val dir = File("build/loudness").apply { mkdirs() }
-        WavOut.write(File(dir, "loudness-0.1.2.wav"), out, sr)
+        WavOut.write(File(dir, "loudness-0.1.3.wav"), out, sr)
         println("LOUDNESS voiced RMS %.1f dBFS peak %.1f dBFS".format(rms, peak))
         assertTrue("rms $rms", rms >= -20.0)
         assertTrue("peak $peak", peak <= -1.0)

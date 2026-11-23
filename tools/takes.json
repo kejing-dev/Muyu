@@ -40,10 +40,6 @@
    "hit": 0
   },
   {
-   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/temple-blocks-sazanami12-863784-hq.mp3",
-   "hit": 2
-  },
-  {
    "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/templeblocks-chinesesticks-sazanami12-863783-hq.mp3",
    "hit": 1
   },
@@ -52,7 +48,11 @@
    "hit": 0
   },
   {
-   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/woodblock-soft-hollandm-692828-hq.mp3",
+   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/temple-blocks-sazanami12-863784-hq.mp3",
+   "hit": 2
+  },
+  {
+   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/granite-medium-dry-ashboy34-544879-hq.mp3",
    "hit": 0
   }
  ],
@@ -70,20 +70,20 @@
    "hit": 2
   },
   {
-   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/woodblock-acoustic-laffik-725846-hq.mp3",
-   "hit": 2
-  },
-  {
-   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/woodblock-acoustic-laffik-725846-hq.mp3",
-   "hit": 3
-  },
-  {
    "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/temple-blocks-sazanami12-863784-hq.mp3",
    "hit": 4
   },
   {
-   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/woodblock-acoustic-laffik-725846-hq.mp3",
+   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/templeblocks-chinesesticks-sazanami12-863783-hq.mp3",
+   "hit": 3
+  },
+  {
+   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/woodblock-soft-hollandm-692828-hq.mp3",
    "hit": 0
+  },
+  {
+   "file": "C:/Users/Admin/Downloads/cc0-sounds/freesound-muyu/small-woodblock-Noted451-530437-hq.mp3",
+   "hit": 11
   }
  ],
  "tick": {
