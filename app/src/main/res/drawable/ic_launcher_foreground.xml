@@ -1,0 +1,24 @@
+<!-- Muyu icon (design appIcon): a gold-thread rim, a red-brown wooden fish seen from the front with its slot, the
+     handle on top, a gold "+1" top right. Shapes only, no text glyphs. tools/build_icon.py exports the same at 512 px. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- gold thread rim -->
+    <path android:strokeColor="#FFD8B24A" android:strokeWidth="2.5" android:fillColor="#00000000"
+        android:pathData="M54,17a37,37 0,1 0,0.01 0z" />
+    <!-- handle: bar, stem, bead -->
+    <path android:fillColor="#FF5A2416" android:pathData="M38,31h28v4.5h-28z" />
+    <path android:fillColor="#FF5A2416" android:pathData="M52.5,35h3v10h-3z" />
+    <path android:fillColor="#FF7A2F1C" android:pathData="M50.5,40a3.5,3.5 0,1 0,7 0a3.5,3.5 0,1 0,-7 0z" />
+    <!-- dome with scales and the round body -->
+    <path android:fillColor="#FF5A2416" android:pathData="M31,52a23,9 0,1 0,46 0a23,9 0,1 0,-46 0z" />
+    <path android:fillColor="#FF7A2F1C" android:pathData="M26,63a28,15 0,1 0,56 0a28,15 0,1 0,-56 0z" />
+    <path android:fillColor="#FF5A2416" android:pathData="M26,60h56v2h-56z" />
+    <!-- the slot (pale wood) -->
+    <path android:fillColor="#FFF1D9A8" android:pathData="M43,67h22a2,2 0,0 1,0 4h-22a2,2 0,0 1,0 -4z" />
+    <!-- +1 -->
+    <path android:fillColor="#FFD8B24A" android:pathData="M68,33h10v3h-10zM71.5,29.5h3v10h-3z" />
+    <path android:fillColor="#FFD8B24A" android:pathData="M81,29h3v11h-3zM78.5,31.5l2.5,-2.5v3l-2.5,1.5z" />
+</vector>

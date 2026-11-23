@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- indigo of the cushion (design appIcon): a brighter indigo than the factory's navy / violet icons -->
+    <color name="ic_launcher_background">#FF4457B8</color>
+</resources>
