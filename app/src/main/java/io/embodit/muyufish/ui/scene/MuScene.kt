@@ -315,7 +315,7 @@ class MuScene {
         tray.addChild(th)
         th.setLocal(position = Vec3(0f, -FishGeo.TRAY_T / 2, 0f))
         // gate:allow geometry invisible tray collider (the tray mesh below is its visible child)
-        th.components.set(CollisionComponent(collisionShape = listOf(sh.keep(ShapeResource.createBox(Vector3(FishGeo.TRAY_W, FishGeo.TRAY_T + 0.01f, FishGeo.TRAY_D)))), physicsMaterial = physics))
+        th.components.set(CollisionComponent(collisionShape = listOf(sh.keep(ShapeResource.createBox(Vector3(FishGeo.TRAY_W, FishGeo.TRAY_T + 0.01f, FishGeo.TRAY_D)))), physicsMaterial = physics)) // sh.keep() = toGlobal() (D59)
         th.components.set(InteractableComponent())
         th.components.set(HoverEffectComponent())
         // gate:allow geometry tray: design assets[1] procedural light-wood tray 0.40 × 0.016 × 0.28 with 6 mm rounded corners (gate B)
@@ -353,22 +353,22 @@ class MuScene {
             g.addChild(h)
             h.setLocal(position = c)
             // gate:allow geometry invisible strike-zone collider (design input.targets: three boxes side by side)
-            h.components.set(CollisionComponent(collisionShape = listOf(sh.keep(ShapeResource.createBox(Vector3(size.x, size.y, size.z)))), physicsMaterial = physics))
+            h.components.set(CollisionComponent(collisionShape = listOf(sh.keep(ShapeResource.createBox(Vector3(size.x, size.y, size.z)))), physicsMaterial = physics)) // sh.keep() = toGlobal() (D59)
             h.components.set(InteractableComponent())
             h.components.set(HoverEffectComponent())
             zoneHolders[z] = h
         }
         for (k in 0..8) {
             val a = k / 8f
-            lampMats += m.unlit(lerp(MuColors.LampBase, MuColors.LampPaper, 0.25f + 0.75f * a))
-            spotMats += m.unlit(lerp(MuColors.FishStandIn, MuColors.StrikeSpot, 0.35f + 0.65f * a))
+            lampMats += m.unlit(lerp(lerp(MuColors.LampBase, MuColors.LampPaper, 0.7f), Color.White, a))
+            spotMats += m.unlit(lerp(MuColors.FishStandIn, MuColors.StrikeSpot, 0.12f + 0.88f * a))
         }
         // the polished strike spot (centre) and the two wear marks: children of their zones (the hover lights them)
         for (z in Zone.entries) {
             val p = FishGeo.strikePoint(Timbre.MID, z)
             val n = FishGeo.surfacePoint(Timbre.MID, p + Vec3(0f, 0.01f, 0f)).second
             val holder = zoneHolders[z] ?: continue
-            val d = if (z == Zone.CENTER) 0.03f else 0.014f
+            val d = if (z == Zone.CENTER) 0.022f else 0.012f
             val part = Part(holder, ms.disc, if (z == Zone.CENTER) spotMats[0] else m.sheer(MuColors.StrikeSpot, 0.35f), "mark:${z.id}")
             part.placeFacing(p + n * 0.0015f - FishGeo.zoneBox(Timbre.MID, z).first, Vec3(d, 1f, d), n)
             if (z == Zone.CENTER) strikeSpot = part
@@ -382,7 +382,7 @@ class MuScene {
         val mid = rh - FishGeo.REST_DIR * (FishGeo.MALLET_LEN / 2 - FishGeo.HEAD_LEN / 2)
         mh.setLocal(position = mid)
         // gate:allow geometry invisible mallet collider (design: capsule r 0.02, here a 4 × 4 × 24 cm box)
-        mh.components.set(CollisionComponent(collisionShape = listOf(sh.keep(ShapeResource.createBox(Vector3(0.04f, 0.04f, FishGeo.MALLET_LEN)))), physicsMaterial = physics))
+        mh.components.set(CollisionComponent(collisionShape = listOf(sh.keep(ShapeResource.createBox(Vector3(0.04f, 0.04f, FishGeo.MALLET_LEN)))), physicsMaterial = physics)) // sh.keep() = toGlobal() (D59)
         mh.components.set(InteractableComponent())
         mh.components.set(HoverEffectComponent())
         restMalletHolder = mh

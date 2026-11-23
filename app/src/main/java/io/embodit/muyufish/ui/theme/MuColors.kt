@@ -14,7 +14,7 @@ object MuColors {
     val KeyInk = Color(0xFFFFFFFF) // design-style: fixed-figma-color plain key ink
     val KeyFillLight = Color(0xFFEDE6D6) // design-style: fixed-figma-color plain key on the dark plate (OnFill ink 13:1)
     val OnFill = Color(0xFF1F1B16) // design-style: fixed-figma-color ink on light fills (amber, light keys)
-    val DangerKey = Color(0xFFF08A80) // design-style: fixed-figma-color danger key fill (OnFill ink 7.6:1)
+    val DangerKey = Color(0xFF8E2433) // design-style: fixed-figma-color danger key fill, wine red (white ink ~9:1; the light coral rendered its dark ink at ~2.2:1)
     val BarBg = Color(0xFF2A2824) // design-style: fixed-figma-color inline bar background
     val BarInk = Color(0xFFF3EAD3) // design-style: fixed-figma-color inline bar text (13:1)
     val CardFill = Color(0xFF34322D) // design-style: fixed-figma-color song rows / result cells on the glass

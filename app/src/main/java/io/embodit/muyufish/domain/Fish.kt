@@ -211,10 +211,15 @@ data class FishPose(val origin: Vec3, val yaw: Float) {
  * only). Never waits for a desk (gate table-wait). The saved tray comes back only when it is near and in front. Pure.
  */
 object Placing {
-    /** Default spot: this far ahead of the eyes (flat), tray top this far below the eyes: seated desk height, in reach. */
-    const val AHEAD = 0.50f
-    const val BELOW_EYE = 0.40f
+    /**
+     * Default spot: this far ahead of the eyes (flat), tray top this far below the eyes: seated desk height, in reach,
+     * and low and near enough that the fish (handle top included) sits >= 10° under the control window's lower edge
+     * (D41; emulator shot 2026-11-22: the 680 dp window opens ~0.77 m away, lower edge [WINDOW_BOTTOM_DEG] under the gaze).
+     */
+    const val AHEAD = 0.45f
+    const val BELOW_EYE = 0.42f
     const val MIN_BELOW_EYE = 0.25f
+    const val WINDOW_BOTTOM_DEG = 19.3f
     const val MAX_BELOW_EYE = 1.2f
     const val MIN_REACH = 0.25f
     const val MAX_REACH = 1.2f

@@ -96,6 +96,7 @@
     <string name="set_intro">再看一遍怎么玩</string>
     <string name="set_howto">怎么操作</string>
     <string name="set_replace">重新摆放</string>
+    <string name="set_recall">叫回面前</string>
     <string name="set_panel_tip">面板关了？点托盘前面那块小木牌。</string>
     <string name="set_about">木鱼 %s · 声音来自 CC0 真实录音</string>
     <string name="set_about_small">木鱼原是寺院里诵经时打拍子用的法器，这里只把它当一件乐器。</string>

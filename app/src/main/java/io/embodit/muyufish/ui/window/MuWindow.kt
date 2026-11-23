@@ -109,7 +109,7 @@ fun MuWindow() {
             Box(root) {
                 val placing = state.place == PlaceMode.PLACING
                 val tabs =
-                    if (!state.built || placing) null
+                    if (!state.built || placing || !state.placedOnce) null
                     else listOf(
                         TabItem(Tab.TAP.id, rs(R.string.tab_tap), R.drawable.ic_music_note),
                         TabItem(Tab.FOLLOW.id, rs(R.string.tab_follow), R.drawable.ic_timer),
@@ -121,7 +121,7 @@ fun MuWindow() {
                     onSelect = { id -> BackKeys.sweep("tab"); ev(Ev.GoTab(Tab.entries.first { it.id == id })) },
                 ) {
                     when {
-                        !state.built -> LoadingPage()
+                        !state.built || (!placing && !state.placedOnce) -> LoadingPage()
                         placing -> PlacingPage(state)
                         state.tab == Tab.TAP && state.welcome -> WelcomePage()
                         state.tab == Tab.TAP -> TapPage(state)
@@ -438,7 +438,11 @@ private fun SettingsPage(state: UiState) {
                 Key(rs(R.string.set_howto), "set_howto", icon = R.drawable.ic_help, enabled = !asking, modifier = Modifier.weight(1f).noFocus()) { ev(Ev.HowTo(true)) }
                 Key(rs(R.string.set_intro), "set_intro", icon = R.drawable.ic_info, enabled = !asking, modifier = Modifier.weight(1f).noFocus()) { ev(Ev.ShowWelcome) }
             }
-            Key(rs(R.string.set_replace), "set_replace", icon = R.drawable.ic_open_with, enabled = !asking && !state.beatRunning, modifier = Modifier.fillMaxWidth().noFocus()) { ev(Ev.Replace) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GAP)) {
+                Key(rs(R.string.set_replace), "set_replace", icon = R.drawable.ic_open_with, enabled = !asking && !state.beatRunning, modifier = Modifier.weight(1f).noFocus()) { ev(Ev.Replace) }
+                // D44 Full Space: the window comes back in front of you (close + open at the current gaze)
+                Key(rs(R.string.set_recall), "set_recall", icon = R.drawable.ic_replay, enabled = !asking, modifier = Modifier.weight(1f).noFocus()) { ev(Ev.Recall) }
+            }
             Body(rs(R.string.set_panel_tip), "set_panel_tip", small = true)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Body(rs(R.string.set_about, VERSION), "about", lines = 1, small = true, dim = true)

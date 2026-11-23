@@ -69,7 +69,7 @@ internal fun Key(text: String, name: String, kind: KeyKind = KeyKind.NORMAL, ico
     val onDark = LocalOnDark.current
     val (fill, ink) = when (kind) {
         KeyKind.PRIMARY -> MuColors.Accent to MuColors.OnAccent
-        KeyKind.DANGER -> MuColors.DangerKey to MuColors.OnFill
+        KeyKind.DANGER -> MuColors.DangerKey to MuColors.OnAccent
         KeyKind.NORMAL -> if (onDark) MuColors.KeyFillLight to MuColors.OnFill else MuColors.KeyFill to MuColors.KeyInk
     }
     val colors = ButtonDefaults.buttonColors(containerColor = if (enabled) fill else fill.copy(alpha = 0.45f), contentColor = if (enabled) ink else ink.copy(alpha = 0.7f))

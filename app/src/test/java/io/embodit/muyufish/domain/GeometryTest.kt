@@ -108,7 +108,7 @@ class GeometryTest {
         }
     }
 
-    /** D54 / D9: the default spot follows the head height (seated 1.2 m, standing 1.6 m), in reach, centre under 40° below the eyes. */
+    /** D54 / D9: the default spot follows the head height (seated 1.2 m, standing 1.6 m), in reach, low and near (D41 window clearance). */
     @Test fun defaultSpotSeatedAndStanding() {
         for (eyeY in listOf(1.2f, 1.6f)) for (yawDeg in listOf(0f, 30f, -30f, 180f)) {
             for (pitchDeg in listOf(-30f, 0f, 30f)) {
@@ -118,7 +118,10 @@ class GeometryTest {
                 val flat = hypot(p.origin.x - head.position.x, p.origin.z - head.position.z)
                 val below = Math.toDegrees(atan2((eyeY - p.origin.y).toDouble(), flat.toDouble()))
                 assertEquals(Placing.AHEAD, flat, 0.001f)
-                assertTrue("below $below", below in 30.0..40.0)
+                assertTrue("below $below", below in 40.0..46.0)
+                // D41: the fish's top (the handle, large fish too) >= 10° under the window's lower edge
+                val topBelow = Math.toDegrees(atan2((eyeY - p.origin.y - FishGeo.modelTop(Timbre.LARGE)).toDouble(), (flat - FishGeo.semiA(Timbre.LARGE)).toDouble()))
+                assertTrue("top $topBelow", topBelow >= Placing.WINDOW_BOTTOM_DEG + 10.0)
                 assertTrue(Placing.offAxisDeg(head, p.origin) < 1f)
                 // the user's own head stays clear of the fish (D14): the tray top is 0.40 m under the eyes
                 assertTrue(eyeY - p.origin.y >= Placing.MIN_BELOW_EYE)

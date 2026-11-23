@@ -96,6 +96,7 @@
     <string name="set_intro">Show me how again</string>
     <string name="set_howto">How to play</string>
     <string name="set_replace">Place it again</string>
+    <string name="set_recall">Bring it back in front</string>
     <string name="set_panel_tip">Closed this panel? Tap the little wooden tag at the front of the tray.</string>
     <string name="set_about">Wooden Fish %s · Sounds are real CC0 recordings</string>
     <string name="set_about_small">The wooden fish comes from Buddhist temples, where it keeps time for chanting. Here it\'s simply an instrument.</string>

@@ -47,7 +47,7 @@ data class UiState(
     /** The beat the Rhythm page shows (1…32 while following; count-in 1…4). */
     val beatShown: Int = 0,
     val marks: List<Mark?> = List(BeatJudge.BEATS) { null },
-    val place: PlaceMode = PlaceMode.PLACING,
+    val place: PlaceMode = PlaceMode.NONE,
     val canPutBack: Boolean = false,
     val e3: Boolean = false,
     val placedOnce: Boolean = false,
@@ -63,7 +63,7 @@ data class UiState(
     val stateId: String
         get() =
             when {
-                !built -> "S00"
+                !built || (!placedOnce && place == PlaceMode.NONE) -> "S00"
                 place == PlaceMode.PLACING -> "SP"
                 place == PlaceMode.MOVING -> "SM"
                 confirm == Confirm.QUIT -> "S08"
@@ -116,6 +116,7 @@ sealed interface Ev {
     data class SetLang(val lang: Lang) : Ev
     data class Reduced(val on: Boolean) : Ev
     data object Replace : Ev
+    data object Recall : Ev
     data object AskQuit : Ev
     data object CancelQuit : Ev
     data object ConfirmQuit : Ev
@@ -279,6 +280,7 @@ object MuController {
                 set("replace") { it.copy(confirm = Confirm.NONE, howTo = false) }
                 sceneHooks?.startPlacing(true)
             }
+            Ev.Recall -> io.embodit.muyufish.ui.window.WindowCtl.recall("settings")
             Ev.AskQuit -> if (s.tab == Tab.SETTINGS) set("quit?") { it.copy(confirm = Confirm.QUIT, howTo = false) }
             Ev.CancelQuit -> if (s.confirm == Confirm.QUIT) set("cancel") { it.copy(confirm = Confirm.NONE) }
             Ev.ConfirmQuit -> if (s.confirm == Confirm.QUIT) quit()

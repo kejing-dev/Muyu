@@ -100,6 +100,7 @@ S = [
     ("set_intro", "再看一遍怎么玩", "Show me how again"),
     ("set_howto", "怎么操作", "How to play"),
     ("set_replace", "重新摆放", "Place it again"),
+    ("set_recall", "叫回面前", "Bring it back in front"),
     ("set_panel_tip", "面板关了？点托盘前面那块小木牌。", "Closed this panel? Tap the little wooden tag at the front of the tray."),
     ("set_about", "木鱼 %s · 声音来自 CC0 真实录音", "Wooden Fish %s · Sounds are real CC0 recordings"),
     ("set_about_small", "木鱼原是寺院里诵经时打拍子用的法器，这里只把它当一件乐器。", "The wooden fish comes from Buddhist temples, where it keeps time for chanting. Here it's simply an instrument."),
