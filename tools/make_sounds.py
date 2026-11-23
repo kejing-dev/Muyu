@@ -5,6 +5,10 @@ takes.json: {"small": [{"file": "...mp3", "hit": 0, "note": "..."}, ...], "mid":
              "tick": {"file": "...", "hit": 4}}
 Needs numpy, scipy, miniaudio (mp3 decode; no ffmpeg on the factory PCs).
 
+v0.1.2 (QA #2 q2-1「每只木鱼听着是同一件乐器」): every take of a fish is resampled so its dominant mode sits on the
+fish's own pitch (takes.json "pitch": small 1850 / mid 1150 / large 700 Hz; takes are assigned so the shifts stay small),
+so the variety is timbre, attack and decay, the ±5 % jitter and strike strength, never a pitch jump.
+
 Per take (v0.1.1, user 2026-11-22「声音不好听，不真实，也没有 variation」): cut from 2 ms before the strike, <= 0.9 s
 with a 60 ms fade; warm EQ: 140 Hz high-pass, -3 dB at 320 Hz (boxy low end), -5 dB at 3.8 kHz (harsh click), 6 kHz
 low-pass; then two renders: hard (as is) and soft (2.6 kHz low-pass, the darker sound of a lighter strike). All takes of
@@ -18,7 +22,7 @@ import wave
 
 import miniaudio
 import numpy as np
-from scipy.signal import butter, sosfiltfilt, lfilter
+from scipy.signal import butter, sosfiltfilt, lfilter, resample
 
 SR = 48000
 
@@ -96,6 +100,22 @@ def write(path, x):
         w.writeframes(pcm.tobytes())
 
 
+def f0(x):
+    """Dominant mode of the strike (first 150 ms, 300-4000 Hz): what the ear hears as the block's pitch."""
+    seg = x[: int(0.15 * SR)]
+    S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), n=1 << 16))
+    fr = np.fft.rfftfreq(1 << 16, 1 / SR)
+    band = (fr >= 300) & (fr <= 4000)
+    return float(fr[band][np.argmax(S[band])])
+
+
+def to_pitch(x, target):
+    """Resamples a take so its dominant mode lands on [target] Hz (v0.1.2 q2-1: one fish = one pitch)."""
+    ratio = target / f0(x)
+    y = resample(x, max(16, int(round(len(x) / ratio))))
+    return y, ratio
+
+
 def take(spec, cache):
     x = cache.setdefault(spec['file'], load(spec['file']))
     ons = onsets(x)
@@ -116,8 +136,20 @@ def main(spec_path, out_dir, kt_path):
     cache = {}
     counts = {}
     names = []
+    report = []
     for size in ('small', 'mid', 'large'):
-        hard = [take(s, cache) for s in spec[size]]
+        target = spec['pitch'][size]
+        hard = []
+        for sp in spec[size]:
+            raw = take(sp, cache)
+            before = f0(raw)
+            y, ratio = to_pitch(raw, target)
+            y = y[: int(0.9 * SR)]
+            fd = int(0.06 * SR)
+            y[-fd:] *= np.linspace(1, 0, fd)
+            after = f0(y)
+            report.append((size, os.path.basename(sp['file']), sp.get('hit', sp.get('at')), before, after, 12 * np.log2(ratio)))
+            hard.append(y)
         rms = [np.sqrt(np.mean(h[: int(0.12 * SR)] ** 2)) for h in hard]
         ref = np.median(rms)
         hard = [h * (ref / r) for h, r in zip(hard, rms)]
@@ -129,6 +161,8 @@ def main(spec_path, out_dir, kt_path):
             names += [f'fish_{size}_{n}_hard', f'fish_{size}_{n}_soft']
             print('%-6s take %d  %.3fs  peak %.1f dBFS  <- %s hit %d' % (size, n, len(h) / SR, 20 * np.log10(np.abs(h).max()), os.path.basename(spec[size][n - 1]['file']), spec[size][n - 1].get('hit', 0)))
         counts[size] = len(hard)
+    for r in report:
+        print('PITCH %-6s %-55s hit %-5s %7.1f Hz -> %7.1f Hz (%+5.1f st)' % r)
     t = take(spec['tick'], cache)[: int(0.09 * SR)]
     f = int(0.03 * SR)
     t[-f:] *= np.linspace(1, 0, f)

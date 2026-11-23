@@ -361,8 +361,10 @@ object MuController {
                 }
             }
         lastStrikeMs = nowMs
-        if (floats.size < 12) floats.addLast(req)
-        if (io.embodit.muyufish.domain.Milestones.hit(tally.today)) {
+        val milestone = hit !is BeatHit.Matched && io.embodit.muyufish.domain.Milestones.hit(tally.today)
+        // v0.1.2 (QA #2 q2-2): a milestone tap shows only the milestone, never its normal +1 on top
+        if (!milestone && floats.size < 12) floats.addLast(req)
+        if (milestone) {
             milestoneAtMs = android.os.SystemClock.elapsedRealtime()
             milestoneGrand = io.embodit.muyufish.domain.Milestones.grand(tally.today)
             floats.addLast(FloatReq.Milestone(tally.today))

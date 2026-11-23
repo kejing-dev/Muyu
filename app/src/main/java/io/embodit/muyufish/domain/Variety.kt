@@ -38,10 +38,10 @@ data class FloatLook(val tint: Int, val scale: Float, val driftX: Float, val dri
 object Looks {
     const val TINTS = 5
 
-    /** Random, never the same tint twice in a row; size 0.9–1.15 (+1 % per combo step up to +10 %); drift ±3 cm sideways, 0–1.5 cm forward. */
+    /** Random, never the same tint twice in a row; size 0.9–1.05 (+1 % per combo step up to +10 %); drift 0–1 cm outward (left), 0–1.5 cm forward. */
     fun next(rnd: Random, tints: NoRepeat, combo: Int): FloatLook {
         val grow = 1f + minOf(combo, 10) * 0.01f
-        return FloatLook(tints.next(), (0.9f + rnd.nextFloat() * 0.25f) * grow, (rnd.nextFloat() * 2f - 1f) * 0.03f, rnd.nextFloat() * 0.015f)
+        return FloatLook(tints.next(), (0.9f + rnd.nextFloat() * 0.15f) * grow, -rnd.nextFloat() * FloatLayout.DRIFT, rnd.nextFloat() * 0.015f)
     }
 }
 
@@ -84,4 +84,77 @@ class TakePicker(n: Int, private val rnd: Random = Random.Default) {
         /** Strength → playback level: 0.3 → 0.55, 1 → 1 (soft taps quieter, never silent). */
         fun level(v: Float): Float = 0.36f + 0.64f * v.coerceIn(0f, 1f)
     }
+}
+
+/** What a floating word is, for lane rules. */
+enum class FloatKind { WORD, MILESTONE, STEADY, TAG }
+
+/**
+ * Where floating words go (v0.1.2, QA #2 q2-2: milestone text piled on the normal +1, fast taps overlapped, the
+ * streak tag hid behind the mallet head). All numbers in the fish frame (m).
+ *  - Lane 0 (main), over the fish's left half, away from the mallet (it floats / strikes on the right): words,
+ *    milestones, beat judgements and the result score. One item at a time: a new one replaces the old at once.
+ *  - Lane 1 (tag), further left over the lamp side: the "连敲 ×N" streak tag.
+ * Lanes are far enough apart for the widest item of each (GeometryTest / VarietyTest check it).
+ */
+object FloatLayout {
+    const val MAIN_X = -0.09f
+    const val TAG_X = -0.225f
+    const val W = 0.10f
+    const val ASPECT = 3.2f
+    const val ABOVE_DOME = 0.02f
+    const val RISE = 0.025f
+    const val BACK = -0.04f
+    const val WORD_MS = 900L
+    const val TAG_MS = 900L
+    const val MILESTONE_MS = 1800L
+    const val SCORE_MS = 2600L
+
+    /** A word at most: size 1.05 × combo growth 1.10 × big 1.10. */
+    const val BIG = 1.10f
+    const val MAX_WORD_SCALE = 1.05f * 1.10f * BIG
+    const val MILESTONE_SCALE = 1.40f
+    const val GRAND_SCALE = 1.50f
+    const val TAG_SCALE = 0.70f
+
+    /** New normal words at most this often (faster taps still sound and count). */
+    const val MIN_GAP_MS = 220L
+
+    /** Outward drift only (lane 0 drifts left, toward the empty side), at most this far. */
+    const val DRIFT = 0.01f
+
+    fun x(lane: Int): Float = if (lane == 0) MAIN_X else TAG_X
+
+    fun halfWidth(scale: Float): Float = W * scale / 2
+}
+
+class FloatLanes {
+    class Item(val kind: FloatKind, val lane: Int, val startMs: Long, var endMs: Long, val scale: Float)
+
+    val items = ArrayList<Item>()
+
+    /**
+     * A new floating item at [now] with [scale]: returns it, or null when it is not shown — a normal word within
+     * [FloatLayout.MIN_GAP_MS] of the last one, or while a milestone / score holds the main lane. Whatever it
+     * replaces in its lane ends at once, so a lane never shows two items.
+     */
+    fun spawn(kind: FloatKind, now: Long, scale: Float): Item? {
+        items.removeAll { it.endMs <= now - 5000 }
+        val lane = if (kind == FloatKind.TAG) 1 else 0
+        val current = items.lastOrNull { it.lane == lane && it.endMs > now }
+        if (kind == FloatKind.WORD && current != null) {
+            if (current.kind != FloatKind.WORD) return null
+            if (now - current.startMs < FloatLayout.MIN_GAP_MS) return null
+        }
+        current?.endMs = now
+        val life = when (kind) {
+            FloatKind.WORD -> FloatLayout.WORD_MS
+            FloatKind.TAG -> FloatLayout.TAG_MS
+            FloatKind.MILESTONE -> FloatLayout.MILESTONE_MS
+            FloatKind.STEADY -> FloatLayout.SCORE_MS
+        }
+        return Item(kind, lane, now, now + life, scale).also { items += it }
+    }
+
+    fun visible(now: Long): List<Item> = items.filter { now >= it.startMs && now < it.endMs }
 }

@@ -465,7 +465,7 @@ private fun SettingsPage(state: UiState) {
     }
 }
 
-private const val VERSION = "v0.1.1"
+private const val VERSION = "v0.1.2"
 
 /** 怎么操作 (B19): one line per main action, hands and controller (strings how_to_*). */
 @Composable

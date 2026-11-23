@@ -158,23 +158,54 @@ class GeometryTest {
         assertTrue(!GrabZone.startsDrag(t, Vec3(-0.18f, 0.1f, -0.1f), malletResting = true))
     }
 
-    /** v0.1.1: floating words (MuScene: 2 cm over the dome, 4 cm behind centre) stay under the window's lower edge, all fish, biggest sizes. */
+    /** v0.1.1 / v0.1.2: floating words stay under the window's lower edge (all fish, largest item) and above the strike spot. */
     @Test fun floatingWordsStayUnderTheWindowEdge() {
-        val w = 0.10f
         for (t in Timbre.entries) {
-            val top = FishGeo.domeTop(t) + 0.02f
-            // a big word at its largest (1.15 size × 1.10 combo growth × big 1.25) at the end of its 2.5 cm rise; a grand milestone (1.5)
-            val normal = top + 0.025f + w * 1.15f * 1.10f * 1.25f / 3.2f
-            val steady = top + w * 1.5f / 3.2f
-            for (y in listOf(normal, steady)) {
-                val deg = Math.toDegrees(atan2((eye.y - y).toDouble(), (eye.z + 0.04f).toDouble()))
+            val top = FishGeo.domeTop(t) + FloatLayout.ABOVE_DOME
+            val word = top + FloatLayout.RISE + FloatLayout.W * FloatLayout.MAX_WORD_SCALE / FloatLayout.ASPECT
+            val steady = top + FloatLayout.W * FloatLayout.GRAND_SCALE / FloatLayout.ASPECT
+            for (y in listOf(word, steady)) {
+                val deg = Math.toDegrees(atan2((eye.y - y).toDouble(), (eye.z - FloatLayout.BACK).toDouble()))
                 assertTrue("$t top edge ${"%.2f".format(deg)}° under the eyes", deg >= Placing.WINDOW_BOTTOM_DEG + 0.2)
             }
-            // the word's bottom edge sits higher in view than the strike spot (it never covers it)
-            val bottomDeg = Math.toDegrees(atan2((eye.y - top).toDouble(), (eye.z + 0.04f).toDouble()))
+            val bottomDeg = Math.toDegrees(atan2((eye.y - top).toDouble(), (eye.z - FloatLayout.BACK).toDouble()))
             val spot = FishGeo.strikePoint(t, Zone.CENTER)
             val spotDeg = Math.toDegrees(atan2((eye.y - spot.y).toDouble(), (eye.z - spot.z).toDouble()))
             assertTrue("$t word bottom $bottomDeg° vs spot $spotDeg°", bottomDeg < spotDeg)
+        }
+    }
+
+    /**
+     * v0.1.2 (QA #2 q2-2「连敲 ×5」hid behind the mallet head): from the seat, no sight line to any point of a floating
+     * item (both lanes, widest item, start and end of its rise) passes within the mallet head's radius of the mallet —
+     * floating, or at any of the three strike poses — for every fish.
+     */
+    @Test fun theMalletNeverHidesAFloatingWord() {
+        fun distToSegment(p: Vec3, a: Vec3, b: Vec3): Float {
+            val ab = b - a
+            val k = ((p - a).dot(ab) / ab.dot(ab)).coerceIn(0f, 1f)
+            return p.distanceTo(a + ab * k)
+        }
+        for (t in Timbre.entries) {
+            val poses = listOf(FishGeo.floatPoseOf(t)) + Zone.entries.map { FishGeo.strikePoseOf(t, it) }
+            val top = FishGeo.domeTop(t) + FloatLayout.ABOVE_DOME
+            for (lane in 0..1) {
+                val scale = if (lane == 0) FloatLayout.GRAND_SCALE else FloatLayout.TAG_SCALE
+                val hw = FloatLayout.halfWidth(scale)
+                val h = FloatLayout.W * scale / FloatLayout.ASPECT
+                for (fx in listOf(-1f, -0.5f, 0f, 0.5f, 1f)) for (fy in listOf(0f, 0.5f, 1f)) for (rise in listOf(0f, FloatLayout.RISE)) {
+                    val p = Vec3(FloatLayout.x(lane) + fx * hw, top + rise + fy * h, FloatLayout.BACK)
+                    for (m in poses) {
+                        // the head is a 5 cm cylinder along the mallet: sample its axis
+                        for (s in listOf(-0.5f, 0f, 0.5f)) {
+                            val c = m.head + m.dir * (s * FishGeo.HEAD_LEN)
+                            // distance from the head's axis point to the sight line eye → p
+                            val d = distToSegment(c, eye, p)
+                            assertTrue("$t lane $lane point (${fx}, ${fy}) hidden by the mallet head (${d * 1000} mm)", d > FishGeo.HEAD_R)
+                        }
+                    }
+                }
+            }
         }
     }
 }

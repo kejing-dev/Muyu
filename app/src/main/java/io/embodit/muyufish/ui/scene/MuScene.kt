@@ -49,6 +49,9 @@ import io.embodit.muyufish.domain.Target
 import io.embodit.muyufish.domain.Timbre
 import io.embodit.muyufish.domain.Vec3
 import io.embodit.muyufish.domain.FloatPool
+import io.embodit.muyufish.domain.FloatKind
+import io.embodit.muyufish.domain.FloatLanes
+import io.embodit.muyufish.domain.FloatLayout
 import io.embodit.muyufish.domain.Milestones
 import io.embodit.muyufish.domain.Zone
 import io.embodit.muyufish.domain.easeOut
@@ -156,17 +159,15 @@ class MuScene {
 
     // floating text
     private class Floater(val part: Part, val mat: UnlitMaterial) {
-        var req: FloatReq? = null
+        var item: FloatLanes.Item? = null
         var key = ""
-        var startMs = 0L
-        var xOff = 0f
         var slot = 0
-        var scale = 1f
         var driftX = 0f
         var driftZ = 0f
-        var lift = 0f
-        var life = 900L
     }
+
+    /** v0.1.2 (QA #2 q2-2): lanes decide what shows where, one item per lane, so words never overlap. */
+    private val lanes = FloatLanes()
     private val floaters = ArrayList<Floater>()
 
     /**
@@ -1290,17 +1291,16 @@ class MuScene {
         return MalletPose(a.head.lerp(b.head, t) + lift, a.dir.lerp(b.dir, t).normalized())
     }
 
-    private fun nextFloater(now: Long): Floater {
-        val f = floaters[nextFloater % floaters.size]
-        f.slot = nextFloater % floaters.size
-        nextFloater++
-        f.startMs = now
-        f.xOff = X_OFFSETS[f.slot % X_OFFSETS.size]
-        f.scale = 1f
+    private fun nextFloater(item: FloatLanes.Item): Floater {
+        // the floater that showed the item this one replaces (same lane) is reused first, else the oldest free one
+        val f = floaters.firstOrNull { it.item?.let { o -> o.lane == item.lane && o.endMs <= item.startMs && o.endMs > item.startMs - 1 } == true }
+            ?: floaters.firstOrNull { it.item == null }
+            ?: floaters.minByOrNull { it.item?.startMs ?: 0L }!!
+        f.item = item
+        f.slot = nextFloater++ % floaters.size
         f.driftX = 0f
         f.driftZ = 0f
-        f.lift = 0f
-        f.life = FLOAT_MS
+        f.part.show(false)
         return f
     }
 
@@ -1311,7 +1311,7 @@ class MuScene {
         f.part.show(false)
         withTexture(key, { FloatArt.text(text, false) }) { t ->
             if (f.key == key) f.mat.setBaseColorTexture(t)
-            if (key.startsWith("m")) MuLog.i("MU/FLOAT texture $key ready slot=${f.slot} still=${f.key == key}")
+            if (key.startsWith("m")) MuLog.i("MU/FLOAT texture $key ready still=${f.key == key}")
         }
     }
 
@@ -1321,81 +1321,68 @@ class MuScene {
         val res = localizedResources(c, lang)
         while (MuController.floats.isNotEmpty()) {
             val req = MuController.floats.removeFirst()
-            val f = nextFloater(now)
-            f.req = req
             when (req) {
                 is FloatReq.Text -> {
-                    f.scale = req.look.scale * (if (req.big) BIG else 1f)
-                    f.driftX = req.look.driftX
-                    f.driftZ = req.look.driftZ
-                    val line = req.line.coerceIn(0, FloatPool.SIZE - 1)
-                    showText(f, "t$line:$lang", res.getString(FLOAT_LINES[line]), if (req.big) GOLD else TINTS[req.look.tint % TINTS.size])
+                    val scale = req.look.scale * (if (req.big) FloatLayout.BIG else 1f)
+                    lanes.spawn(FloatKind.WORD, now, scale)?.let { item ->
+                        val f = nextFloater(item)
+                        f.driftX = req.look.driftX
+                        f.driftZ = req.look.driftZ
+                        val line = req.line.coerceIn(0, FloatPool.SIZE - 1)
+                        showText(f, "t$line:$lang", res.getString(FLOAT_LINES[line]), if (req.big) GOLD else TINTS[req.look.tint % TINTS.size])
+                    }
                     val tag = req.comboTag
-                    if (tag != null) {
-                        val g = nextFloater(now)
-                        g.req = FloatReq.Judge(0)
-                        g.scale = 0.7f
-                        g.lift = -0.035f
-                        g.driftX = req.look.driftX
-                        g.xOff = f.xOff + 0.02f
-                        showText(g, "c$tag:$lang", res.getString(R.string.combo_fmt, tag), AMBER)
+                    if (tag != null) lanes.spawn(FloatKind.TAG, now, FloatLayout.TAG_SCALE)?.let { item ->
+                        showText(nextFloater(item), "c$tag:$lang", res.getString(R.string.combo_fmt, tag), AMBER)
                     }
                 }
-                is FloatReq.Judge -> showText(f, "j${req.dir}:$lang", res.getString(if (req.dir == 0) R.string.judge_good else if (req.dir < 0) R.string.judge_early else R.string.judge_late), TINTS[0])
-                is FloatReq.Score -> {
-                    f.scale = 1.5f
-                    f.life = SCORE_MS
-                    showText(f, "s${req.score}:$lang", res.getString(R.string.result_in_world, req.score), GOLD)
+                is FloatReq.Judge -> lanes.spawn(FloatKind.WORD, now, 1f)?.let { item ->
+                    showText(nextFloater(item), "j${req.dir}:$lang", res.getString(if (req.dir == 0) R.string.judge_good else if (req.dir < 0) R.string.judge_early else R.string.judge_late), TINTS[0])
+                }
+                is FloatReq.Score -> lanes.spawn(FloatKind.STEADY, now, FloatLayout.MILESTONE_SCALE)?.let { item ->
+                    showText(nextFloater(item), "s${req.score}:$lang", res.getString(R.string.result_in_world, req.score), GOLD)
                 }
                 is FloatReq.Milestone -> {
-                    f.scale = if (Milestones.grand(req.count)) 1.5f else 1.35f
-                    f.life = MILESTONE_MS
-                    f.xOff = 0f
-                    val text = if (req.count == 108) res.getString(R.string.milestone_108) else res.getString(R.string.milestone_fmt, req.count)
-                    showText(f, "m${req.count}:$lang", text, GOLD)
-                    MuLog.i("MU/FLOAT milestone ${req.count} slot=${f.slot} key=${f.key} cached=${textTex.containsKey(f.key)}")
-                    buzz(true)
-                    buzz(false)
+                    val scale = if (Milestones.grand(req.count)) FloatLayout.GRAND_SCALE else FloatLayout.MILESTONE_SCALE
+                    lanes.spawn(FloatKind.MILESTONE, now, scale)?.let { item ->
+                        val f = nextFloater(item)
+                        val text = if (req.count == 108) res.getString(R.string.milestone_108) else res.getString(R.string.milestone_fmt, req.count)
+                        showText(f, "m${req.count}:$lang", text, GOLD)
+                        MuLog.i("MU/FLOAT milestone ${req.count} lane=${item.lane}")
+                        buzz(true)
+                        buzz(false)
+                    }
                 }
             }
         }
-        // kept low: the system window is composited over Stage content and its lower edge is ~10° above the fish top
-        // anchored above the dome and 4 cm behind the fish's centre: seen from the seat (~40° down) it reads above the fish
-        // without covering the strike spot, and every float stays under the window's lower edge (D41; the system window
-        // is composited over Stage content, so anything above that edge disappears), the large fish included
-        val top = FishGeo.domeTop(timbre) + FLOAT_ABOVE_DOME
-        val back = -0.04f
-        val scoreUp = floaters.any { (it.req is FloatReq.Score || it.req is FloatReq.Milestone) && now - it.startMs < it.life }
+        // anchored over the dome, 4 cm behind the fish's centre: from the seat it reads above the fish, never over the
+        // strike spot, and stays under the window's lower edge (the system window is composited over Stage content)
+        val top = FishGeo.domeTop(timbre) + FloatLayout.ABOVE_DOME
         for (f in floaters) {
-            val req = f.req ?: continue
-            val life = f.life
-            val age = if (frozen == "float") minOf(now - f.startMs, life * 3 / 10) else now - f.startMs
-            if (age > life) {
-                f.req = null
+            val item = f.item ?: continue
+            val life = item.endMs - item.startMs
+            val age = if (frozen == "float") minOf(now - item.startMs, life * 3 / 10) else now - item.startMs
+            if (now >= item.endMs && frozen != "float") {
+                f.item = null
                 f.key = ""
                 f.part.show(false)
                 continue
             }
             if (textTex[f.key] == null) continue // its texture is still being made
-            val steady = req is FloatReq.Score || req is FloatReq.Milestone
-            val k = age / life.toFloat()
-            val rise = when {
-                steady -> 0f
-                rm -> 0f
-                scoreUp -> 0.015f * k
-                else -> FLOAT_RISE * k
-            }
+            val steady = item.kind == FloatKind.MILESTONE || item.kind == FloatKind.STEADY
+            val full = when (item.kind) { FloatKind.WORD -> FloatLayout.WORD_MS; FloatKind.TAG -> FloatLayout.TAG_MS; FloatKind.MILESTONE -> FloatLayout.MILESTONE_MS; FloatKind.STEADY -> FloatLayout.SCORE_MS }
+            val k = (age / full.toFloat()).coerceIn(0f, 1f)
+            val rise = if (steady || rm) 0f else FloatLayout.RISE * k
             val alpha = when {
-                steady -> if (age > life - 300) (life - age) / 300f else 1f
+                steady -> if (age > full - 300) (full - age) / 300f else 1f
                 rm -> if (k < 0.2f) k / 0.2f else 1f - (k - 0.2f) / 0.8f
-                scoreUp && k > 0.6f -> 0f
                 else -> (1f - k).coerceIn(0f, 1f)
             }
             val drift = if (rm) 0f else k
-            val w = FLOAT_W * f.scale
-            val h = w / 3.2f
+            val w = FloatLayout.W * item.scale
+            val h = w / FloatLayout.ASPECT
             f.mat.setOpacity(alpha.coerceIn(0f, 1f))
-            f.part.place(Vec3(f.xOff + f.driftX * drift, top + h / 2 + rise + f.lift, back + f.slot * 0.0015f + f.driftZ * drift), Vec3(w, h, 1f))
+            f.part.place(Vec3(FloatLayout.x(item.lane) + f.driftX * drift, top + h / 2 + rise, FloatLayout.BACK + f.slot * 0.0015f + f.driftZ * drift), Vec3(w, h, 1f))
         }
         // milestone: a gold ring grows round the cushion (0.8 s)
         val ma = now - MuController.milestoneAtMs
@@ -1440,20 +1427,11 @@ class MuScene {
     companion object {
         const val GLOW_SPOTS = 4
         const val FLOATERS = 8
-        const val FLOAT_MS = 900L
-        const val SCORE_MS = 2600L
         const val TAP_VELOCITY = 0.85f
         const val FISH_ASSET = "models/muyu_fish.glb"
         const val LIGHT_LUX = 3000f
-        /** Per-slot sideways start (m): alternating left / right so a fast streak fans out instead of stacking. */
-        val X_OFFSETS = floatArrayOf(0f, -0.06f, 0.06f, -0.03f, 0.035f, -0.055f, 0.02f, 0.05f)
-        const val MILESTONE_MS = 1800L
 
-        /** Float layout (GeometryTest.floatingWordsStayUnderTheWindowEdge uses the same numbers). */
-        const val FLOAT_ABOVE_DOME = 0.02f
-        const val FLOAT_RISE = 0.025f
-        const val FLOAT_W = 0.10f
-        const val BIG = 1.25f
+
         val FLOAT_LINES = intArrayOf(R.string.float_0, R.string.float_1, R.string.float_2, R.string.float_3, R.string.float_4, R.string.float_5, R.string.float_6, R.string.float_7, R.string.float_8, R.string.float_9, R.string.float_10, R.string.float_11)
 
         /** Warm floating-text tints (Looks.TINTS): warm white, pale gold, soft amber, light peach, pale jade. */
