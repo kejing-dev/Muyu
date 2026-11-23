@@ -1309,7 +1309,10 @@ class MuScene {
         f.key = key
         f.mat.setBaseColor(tint.color4())
         f.part.show(false)
-        withTexture(key, { FloatArt.text(text, false) }) { t -> if (f.key == key) f.mat.setBaseColorTexture(t) }
+        withTexture(key, { FloatArt.text(text, false) }) { t ->
+            if (f.key == key) f.mat.setBaseColorTexture(t)
+            if (key.startsWith("m")) MuLog.i("MU/FLOAT texture $key ready slot=${f.slot} still=${f.key == key}")
+        }
     }
 
     private fun drawFloats(now: Long, rm: Boolean) {
@@ -1322,7 +1325,7 @@ class MuScene {
             f.req = req
             when (req) {
                 is FloatReq.Text -> {
-                    f.scale = req.look.scale * (if (req.big) 1.6f else 1f)
+                    f.scale = req.look.scale * (if (req.big) BIG else 1f)
                     f.driftX = req.look.driftX
                     f.driftZ = req.look.driftZ
                     val line = req.line.coerceIn(0, FloatPool.SIZE - 1)
@@ -1340,29 +1343,34 @@ class MuScene {
                 }
                 is FloatReq.Judge -> showText(f, "j${req.dir}:$lang", res.getString(if (req.dir == 0) R.string.judge_good else if (req.dir < 0) R.string.judge_early else R.string.judge_late), TINTS[0])
                 is FloatReq.Score -> {
-                    f.scale = 1.6f
+                    f.scale = 1.5f
                     f.life = SCORE_MS
                     showText(f, "s${req.score}:$lang", res.getString(R.string.result_in_world, req.score), GOLD)
                 }
                 is FloatReq.Milestone -> {
-                    f.scale = if (Milestones.grand(req.count)) 2.0f else 1.7f
+                    f.scale = if (Milestones.grand(req.count)) 1.5f else 1.35f
                     f.life = MILESTONE_MS
-                    f.lift = 0.05f
                     f.xOff = 0f
                     val text = if (req.count == 108) res.getString(R.string.milestone_108) else res.getString(R.string.milestone_fmt, req.count)
                     showText(f, "m${req.count}:$lang", text, GOLD)
+                    MuLog.i("MU/FLOAT milestone ${req.count} slot=${f.slot} key=${f.key} cached=${textTex.containsKey(f.key)}")
                     buzz(true)
                     buzz(false)
                 }
             }
         }
-        val top = FishGeo.modelTop(timbre) + 0.04f
+        // kept low: the system window is composited over Stage content and its lower edge is ~10° above the fish top
+        // anchored above the dome and 4 cm behind the fish's centre: seen from the seat (~40° down) it reads above the fish
+        // without covering the strike spot, and every float stays under the window's lower edge (D41; the system window
+        // is composited over Stage content, so anything above that edge disappears), the large fish included
+        val top = FishGeo.domeTop(timbre) + FLOAT_ABOVE_DOME
+        val back = -0.04f
         val scoreUp = floaters.any { (it.req is FloatReq.Score || it.req is FloatReq.Milestone) && now - it.startMs < it.life }
         for (f in floaters) {
             val req = f.req ?: continue
-            val age = now - f.startMs
             val life = f.life
-            if (age > life && frozen != "float") {
+            val age = if (frozen == "float") minOf(now - f.startMs, life * 3 / 10) else now - f.startMs
+            if (age > life) {
                 f.req = null
                 f.key = ""
                 f.part.show(false)
@@ -1370,12 +1378,12 @@ class MuScene {
             }
             if (textTex[f.key] == null) continue // its texture is still being made
             val steady = req is FloatReq.Score || req is FloatReq.Milestone
-            val k = if (frozen == "float") 0.3f else age / life.toFloat()
+            val k = age / life.toFloat()
             val rise = when {
-                steady -> 0.10f * easeOut((age / 600f).coerceAtMost(1f))
+                steady -> 0f
                 rm -> 0f
-                scoreUp -> 0.06f * k
-                else -> 0.10f * k
+                scoreUp -> 0.015f * k
+                else -> FLOAT_RISE * k
             }
             val alpha = when {
                 steady -> if (age > life - 300) (life - age) / 300f else 1f
@@ -1384,10 +1392,10 @@ class MuScene {
                 else -> (1f - k).coerceIn(0f, 1f)
             }
             val drift = if (rm) 0f else k
-            val w = 0.14f * f.scale
-            val h = 0.04f * f.scale
+            val w = FLOAT_W * f.scale
+            val h = w / 3.2f
             f.mat.setOpacity(alpha.coerceIn(0f, 1f))
-            f.part.place(Vec3(f.xOff + f.driftX * drift, top + h / 2 + rise + f.lift, 0.02f + f.slot * 0.0015f + f.driftZ * drift), Vec3(w, h, 1f))
+            f.part.place(Vec3(f.xOff + f.driftX * drift, top + h / 2 + rise + f.lift, back + f.slot * 0.0015f + f.driftZ * drift), Vec3(w, h, 1f))
         }
         // milestone: a gold ring grows round the cushion (0.8 s)
         val ma = now - MuController.milestoneAtMs
@@ -1437,8 +1445,15 @@ class MuScene {
         const val TAP_VELOCITY = 0.85f
         const val FISH_ASSET = "models/muyu_fish.glb"
         const val LIGHT_LUX = 3000f
-        val X_OFFSETS = floatArrayOf(0f, 0.012f, -0.009f, 0.006f, -0.015f, 0.003f)
+        /** Per-slot sideways start (m): alternating left / right so a fast streak fans out instead of stacking. */
+        val X_OFFSETS = floatArrayOf(0f, -0.06f, 0.06f, -0.03f, 0.035f, -0.055f, 0.02f, 0.05f)
         const val MILESTONE_MS = 1800L
+
+        /** Float layout (GeometryTest.floatingWordsStayUnderTheWindowEdge uses the same numbers). */
+        const val FLOAT_ABOVE_DOME = 0.02f
+        const val FLOAT_RISE = 0.025f
+        const val FLOAT_W = 0.10f
+        const val BIG = 1.25f
         val FLOAT_LINES = intArrayOf(R.string.float_0, R.string.float_1, R.string.float_2, R.string.float_3, R.string.float_4, R.string.float_5, R.string.float_6, R.string.float_7, R.string.float_8, R.string.float_9, R.string.float_10, R.string.float_11)
 
         /** Warm floating-text tints (Looks.TINTS): warm white, pale gold, soft amber, light peach, pale jade. */

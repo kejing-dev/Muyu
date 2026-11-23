@@ -157,4 +157,24 @@ class GeometryTest {
         assertTrue(GrabZone.startsDrag(t, onTrayByTheRest, malletResting = false))
         assertTrue(!GrabZone.startsDrag(t, Vec3(-0.18f, 0.1f, -0.1f), malletResting = true))
     }
+
+    /** v0.1.1: floating words (MuScene: 2 cm over the dome, 4 cm behind centre) stay under the window's lower edge, all fish, biggest sizes. */
+    @Test fun floatingWordsStayUnderTheWindowEdge() {
+        val w = 0.10f
+        for (t in Timbre.entries) {
+            val top = FishGeo.domeTop(t) + 0.02f
+            // a big word at its largest (1.15 size × 1.10 combo growth × big 1.25) at the end of its 2.5 cm rise; a grand milestone (1.5)
+            val normal = top + 0.025f + w * 1.15f * 1.10f * 1.25f / 3.2f
+            val steady = top + w * 1.5f / 3.2f
+            for (y in listOf(normal, steady)) {
+                val deg = Math.toDegrees(atan2((eye.y - y).toDouble(), (eye.z + 0.04f).toDouble()))
+                assertTrue("$t top edge ${"%.2f".format(deg)}° under the eyes", deg >= Placing.WINDOW_BOTTOM_DEG + 0.2)
+            }
+            // the word's bottom edge sits higher in view than the strike spot (it never covers it)
+            val bottomDeg = Math.toDegrees(atan2((eye.y - top).toDouble(), (eye.z + 0.04f).toDouble()))
+            val spot = FishGeo.strikePoint(t, Zone.CENTER)
+            val spotDeg = Math.toDegrees(atan2((eye.y - spot.y).toDouble(), (eye.z - spot.z).toDouble()))
+            assertTrue("$t word bottom $bottomDeg° vs spot $spotDeg°", bottomDeg < spotDeg)
+        }
+    }
 }

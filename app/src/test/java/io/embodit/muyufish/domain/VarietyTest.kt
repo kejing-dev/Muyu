@@ -67,7 +67,7 @@ class VarietyTest {
         assertTrue(looks.zipWithNext().none { (a, b) -> a.tint == b.tint })
         assertTrue(looks.map { it.scale }.let { it.max() - it.min() > 0.15f })
         assertTrue(looks.any { it.driftX < -0.01f } && looks.any { it.driftX > 0.01f })
-        assertTrue(Looks.next(rnd, tints, 20).scale > 0.9f * 1.19f)
+        assertTrue(Looks.next(rnd, tints, 20).scale > 0.9f * 1.09f)
     }
 
     @Test fun comboTagsAndMilestones() {

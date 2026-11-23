@@ -38,9 +38,9 @@ data class FloatLook(val tint: Int, val scale: Float, val driftX: Float, val dri
 object Looks {
     const val TINTS = 5
 
-    /** Random, never the same tint twice in a row; size 0.9–1.15 (+1 % per combo step up to +20 %); drift ±3 cm sideways, 0–1.5 cm forward. */
+    /** Random, never the same tint twice in a row; size 0.9–1.15 (+1 % per combo step up to +10 %); drift ±3 cm sideways, 0–1.5 cm forward. */
     fun next(rnd: Random, tints: NoRepeat, combo: Int): FloatLook {
-        val grow = 1f + minOf(combo, 20) * 0.01f
+        val grow = 1f + minOf(combo, 10) * 0.01f
         return FloatLook(tints.next(), (0.9f + rnd.nextFloat() * 0.25f) * grow, (rnd.nextFloat() * 2f - 1f) * 0.03f, rnd.nextFloat() * 0.015f)
     }
 }

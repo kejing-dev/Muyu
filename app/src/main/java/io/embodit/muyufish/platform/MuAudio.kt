@@ -83,7 +83,7 @@ class MuAudio(private val context: Context) {
         if (gain <= 0f) return false
         lastPlayMs = now
         val side = z != Zone.CENTER
-        val picker = pickers.getOrPut("${t.id}:${z.id}") { TakePicker(SoundBank.takes(t.id), rnd) }
+        val picker = pickers.getOrPut(t.id) { TakePicker(SoundBank.takes(t.id), rnd) } // one per fish: no take twice in a row across zones
         val c = picker.next(velocity)
         val hard = c.hard && !side
         val name = SoundBank.name(t.id, c.take, hard)
