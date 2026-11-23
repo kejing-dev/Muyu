@@ -48,6 +48,8 @@ import io.embodit.muyufish.domain.StrikeDetector
 import io.embodit.muyufish.domain.Target
 import io.embodit.muyufish.domain.Timbre
 import io.embodit.muyufish.domain.Vec3
+import io.embodit.muyufish.domain.FloatPool
+import io.embodit.muyufish.domain.Milestones
 import io.embodit.muyufish.domain.Zone
 import io.embodit.muyufish.domain.easeOut
 import io.embodit.muyufish.domain.zoneTarget
@@ -155,13 +157,27 @@ class MuScene {
     // floating text
     private class Floater(val part: Part, val mat: UnlitMaterial) {
         var req: FloatReq? = null
+        var key = ""
         var startMs = 0L
         var xOff = 0f
         var slot = 0
+        var scale = 1f
+        var driftX = 0f
+        var driftZ = 0f
+        var lift = 0f
+        var life = 900L
     }
     private val floaters = ArrayList<Floater>()
+
+    /**
+     * Text textures (D59, v0.1.1 crash: "setBaseColorTexture with a closed TextureResource"): made global on the main
+     * thread right after creation, cached by text, and only closed when the scene goes away, never while a material
+     * may still show them.
+     */
     private val textTex = HashMap<String, TextureResource>()
+    private val texPending = HashSet<String>()
     private var nextFloater = 0
+    private var milestoneRing: Part? = null
 
     // live state
     private val grab = GrabDrag()
@@ -440,6 +456,7 @@ class MuScene {
         handModel = HandModel(root, ms.band, ms.disc, m.sheer(MuColors.HandShell, 0.8f), m.sheer(MuColors.HandShell, 0.95f), m.unlit(MuColors.Touch))
         trayOutline = LinePool(tray, ms.band, m.sheer(MuColors.HoverRim, 0.8f), "trayOutline")
         placeOutline = LinePool(root, ms.dashes, m.sheer(MuColors.HoverRim, 0.85f), "placeOutline")
+        milestoneRing = Part(tray, ms.ring, m.sheer(MuColors.Gold, 0.7f), "milestoneRing").also { it.show(false) }
         for (i in 0 until FLOATERS) {
             val mat = m.textured()
             floaters += Floater(Part(tray, ms.quad, mat, "float:$i").also { it.show(false) }, mat)
@@ -476,7 +493,7 @@ class MuScene {
         }
     }
 
-    /** Re-draws the tag's carving for the language and the window state (lit = the window is closed). */
+    /** Re-draws the tag carving for the language and the window state (lit = the window is closed). */
     private fun refreshTag() {
         val c = context ?: return
         val (tm, tmLit) = tagMats ?: return
@@ -484,12 +501,26 @@ class MuScene {
         if (tagLang == lang.name) return
         tagLang = lang.name
         val label = localizedResources(c, lang).getString(R.string.tag)
+        withTexture("tag:$lang:0", { FloatArt.tag(label, false) }) { tm.setBaseColorTexture(it) }
+        withTexture("tag:$lang:1", { FloatArt.tag(label, true) }) { tmLit.setBaseColorTexture(it) }
+    }
+
+    /** A global texture from a bitmap (D59: toGlobal right away, kept until the scene closes). Main thread. */
+    private fun globalTexture(bmp: android.graphics.Bitmap): TextureResource = TextureResource.create(bmp).also { it.toGlobal() }
+
+    /**
+     * The cached texture for [key], or makes it (bitmap on a background thread, texture on the main thread) and then
+     * calls [use]. Cached textures are never replaced or closed while attached.
+     */
+    private fun withTexture(key: String, draw: () -> android.graphics.Bitmap, use: (TextureResource) -> Unit) {
+        textTex[key]?.let { return use(it) }
+        if (!texPending.add(key)) return
         scope?.launch {
-            val a = withContext(Dispatchers.IO) { runCatching { TextureResource.create(FloatArt.tag(label, false)) }.getOrNull() }
-            val b = withContext(Dispatchers.IO) { runCatching { TextureResource.create(FloatArt.tag(label, true)) }.getOrNull() }
-            if (!attached) return@launch
-            a?.let { textTex["tag:$lang:0"]?.close(); textTex["tag:$lang:0"] = it; tm.setBaseColorTexture(it) }
-            b?.let { textTex["tag:$lang:1"]?.close(); textTex["tag:$lang:1"] = it; tmLit.setBaseColorTexture(it) }
+            val bmp = withContext(Dispatchers.IO) { runCatching { draw() }.getOrNull() }
+            texPending.remove(key)
+            if (bmp == null || !attached) return@launch
+            val t = textTex[key] ?: runCatching { globalTexture(bmp) }.onFailure { MuLog.w("TEXTURE $key failed: $it") }.getOrNull()?.also { textTex[key] = it } ?: return@launch
+            use(t)
         }
     }
 
@@ -1153,6 +1184,12 @@ class MuScene {
         lampShade?.material(lampMats[li])
         lampHolder?.setLocal(position = FishGeo.LAMP + Vec3(0f, FishGeo.LAMP_H / 2, 0f), scale = Vec3(pulse, pulse, pulse))
         var spot = if (s.beatRunning) lamp else if (sinceStrike < 180) 1f - sinceStrike / 180f else 0f
+        // milestone (10, 33, 108 ...): the strike spot and the lamp glow for 1 s
+        val sinceMilestone = now - MuController.milestoneAtMs
+        if (MuController.milestoneAtMs > 0 && sinceMilestone < 1000) {
+            spot = 1f
+            lampShade?.material(lampMats[8])
+        }
         if (s.welcome && s.tab == Tab.TAP) spot = maxOf(spot, 0.5f + 0.5f * kotlin.math.sin(now / 1000.0 * Math.PI).toFloat())
         strikeSpot?.material(spotMats[(spot * 8).toInt().coerceIn(0, 8)])
         // colliders by state: lamp only while a beat runs (S04 / S05), tag only while the window is closed (W0), mallet only resting
@@ -1253,77 +1290,113 @@ class MuScene {
         return MalletPose(a.head.lerp(b.head, t) + lift, a.dir.lerp(b.dir, t).normalized())
     }
 
+    private fun nextFloater(now: Long): Floater {
+        val f = floaters[nextFloater % floaters.size]
+        f.slot = nextFloater % floaters.size
+        nextFloater++
+        f.startMs = now
+        f.xOff = X_OFFSETS[f.slot % X_OFFSETS.size]
+        f.scale = 1f
+        f.driftX = 0f
+        f.driftZ = 0f
+        f.lift = 0f
+        f.life = FLOAT_MS
+        return f
+    }
+
+    /** Shows [text] on floater [f] tinted [tint]: the texture is white text with a dark outline, the tint colours it. */
+    private fun showText(f: Floater, key: String, text: String, tint: Color) {
+        f.key = key
+        f.mat.setBaseColor(tint.color4())
+        f.part.show(false)
+        withTexture(key, { FloatArt.text(text, false) }) { t -> if (f.key == key) f.mat.setBaseColorTexture(t) }
+    }
+
     private fun drawFloats(now: Long, rm: Boolean) {
         val c = context ?: return
+        val lang = MuController.state.value.prefs.lang
+        val res = localizedResources(c, lang)
         while (MuController.floats.isNotEmpty()) {
             val req = MuController.floats.removeFirst()
-            val f = floaters[nextFloater % floaters.size]
-            f.slot = nextFloater % floaters.size
-            nextFloater++
+            val f = nextFloater(now)
             f.req = req
-            f.startMs = now
-            f.xOff = X_OFFSETS[f.slot % X_OFFSETS.size]
-            val key = textKey(req)
-            val tex = textTex[key]
-            if (tex != null) f.mat.setBaseColorTexture(tex) else {
-                val label = textOf(c, req)
-                val big = req.big
-                scope?.launch {
-                    val t = withContext(Dispatchers.IO) { runCatching { TextureResource.create(FloatArt.text(label, big)) }.getOrNull() } ?: return@launch
-                    if (!attached) return@launch runCatching { t.close() }.let { }
-                    textTex[key]?.close()
-                    textTex[key] = t
-                    if (f.req == req) f.mat.setBaseColorTexture(t)
+            when (req) {
+                is FloatReq.Text -> {
+                    f.scale = req.look.scale * (if (req.big) 1.6f else 1f)
+                    f.driftX = req.look.driftX
+                    f.driftZ = req.look.driftZ
+                    val line = req.line.coerceIn(0, FloatPool.SIZE - 1)
+                    showText(f, "t$line:$lang", res.getString(FLOAT_LINES[line]), if (req.big) GOLD else TINTS[req.look.tint % TINTS.size])
+                    val tag = req.comboTag
+                    if (tag != null) {
+                        val g = nextFloater(now)
+                        g.req = FloatReq.Judge(0)
+                        g.scale = 0.7f
+                        g.lift = -0.035f
+                        g.driftX = req.look.driftX
+                        g.xOff = f.xOff + 0.02f
+                        showText(g, "c$tag:$lang", res.getString(R.string.combo_fmt, tag), AMBER)
+                    }
+                }
+                is FloatReq.Judge -> showText(f, "j${req.dir}:$lang", res.getString(if (req.dir == 0) R.string.judge_good else if (req.dir < 0) R.string.judge_early else R.string.judge_late), TINTS[0])
+                is FloatReq.Score -> {
+                    f.scale = 1.6f
+                    f.life = SCORE_MS
+                    showText(f, "s${req.score}:$lang", res.getString(R.string.result_in_world, req.score), GOLD)
+                }
+                is FloatReq.Milestone -> {
+                    f.scale = if (Milestones.grand(req.count)) 2.0f else 1.7f
+                    f.life = MILESTONE_MS
+                    f.lift = 0.05f
+                    f.xOff = 0f
+                    val text = if (req.count == 108) res.getString(R.string.milestone_108) else res.getString(R.string.milestone_fmt, req.count)
+                    showText(f, "m${req.count}:$lang", text, GOLD)
+                    buzz(true)
+                    buzz(false)
                 }
             }
         }
         val top = FishGeo.modelTop(timbre) + 0.04f
-        val scoreUp = floaters.any { it.req is FloatReq.Score && now - it.startMs < SCORE_MS }
+        val scoreUp = floaters.any { (it.req is FloatReq.Score || it.req is FloatReq.Milestone) && now - it.startMs < it.life }
         for (f in floaters) {
             val req = f.req ?: continue
             val age = now - f.startMs
-            val life = if (req is FloatReq.Score) SCORE_MS else FLOAT_MS
+            val life = f.life
             if (age > life && frozen != "float") {
                 f.req = null
+                f.key = ""
                 f.part.show(false)
                 continue
             }
+            if (textTex[f.key] == null) continue // its texture is still being made
+            val steady = req is FloatReq.Score || req is FloatReq.Milestone
             val k = if (frozen == "float") 0.3f else age / life.toFloat()
             val rise = when {
-                req is FloatReq.Score -> 0.10f * easeOut((age / 600f).coerceAtMost(1f))
+                steady -> 0.10f * easeOut((age / 600f).coerceAtMost(1f))
                 rm -> 0f
                 scoreUp -> 0.06f * k
                 else -> 0.10f * k
             }
             val alpha = when {
-                req is FloatReq.Score -> if (age > life - 300) (life - age) / 300f else 1f
+                steady -> if (age > life - 300) (life - age) / 300f else 1f
                 rm -> if (k < 0.2f) k / 0.2f else 1f - (k - 0.2f) / 0.8f
                 scoreUp && k > 0.6f -> 0f
                 else -> (1f - k).coerceIn(0f, 1f)
             }
-            val scale = if (req.big) 1.6f else 1f
-            val w = 0.14f * scale
-            val h = 0.04f * scale
+            val drift = if (rm) 0f else k
+            val w = 0.14f * f.scale
+            val h = 0.04f * f.scale
             f.mat.setOpacity(alpha.coerceIn(0f, 1f))
-            f.part.place(Vec3(f.xOff, top + h / 2 + rise, 0.02f + f.slot * 0.0015f), Vec3(w, h, 1f))
+            f.part.place(Vec3(f.xOff + f.driftX * drift, top + h / 2 + rise + f.lift, 0.02f + f.slot * 0.0015f + f.driftZ * drift), Vec3(w, h, 1f))
         }
-    }
-
-    private fun textKey(r: FloatReq): String {
-        val lang = MuController.state.value.prefs.lang.name
-        return when (r) {
-            is FloatReq.Preset -> "p${r.index}:${r.big}:$lang"
-            is FloatReq.Judge -> "j${r.dir}:$lang"
-            is FloatReq.Score -> "s${r.score}:$lang"
-        }
-    }
-
-    private fun textOf(c: Context, r: FloatReq): String {
-        val res = localizedResources(c, MuController.state.value.prefs.lang)
-        return when (r) {
-            is FloatReq.Preset -> res.getString(PRESETS[r.index.coerceIn(0, 5)])
-            is FloatReq.Judge -> res.getString(if (r.dir == 0) R.string.judge_good else if (r.dir < 0) R.string.judge_early else R.string.judge_late)
-            is FloatReq.Score -> res.getString(R.string.result_in_world, r.score)
+        // milestone: a gold ring grows round the cushion (0.8 s)
+        val ma = now - MuController.milestoneAtMs
+        val ring = milestoneRing
+        if (ring != null) {
+            if (MuController.milestoneAtMs > 0 && ma < 800 && !rm) {
+                val d = (FishGeo.CUSHION_R * 2 * timbre.scale) * (1f + 1.4f * easeOut(ma / 800f))
+                ring.placeFacing(Vec3(0f, FishGeo.cushionTop(timbre) + 0.002f, 0f), Vec3(d, 1f, d), Vec3.UP)
+            } else ring.show(false)
         }
     }
 
@@ -1358,13 +1431,19 @@ class MuScene {
 
     companion object {
         const val GLOW_SPOTS = 4
-        const val FLOATERS = 6
+        const val FLOATERS = 8
         const val FLOAT_MS = 900L
         const val SCORE_MS = 2600L
         const val TAP_VELOCITY = 0.85f
         const val FISH_ASSET = "models/muyu_fish.glb"
         const val LIGHT_LUX = 3000f
         val X_OFFSETS = floatArrayOf(0f, 0.012f, -0.009f, 0.006f, -0.015f, 0.003f)
-        val PRESETS = intArrayOf(R.string.text_merit, R.string.text_worry, R.string.text_luck, R.string.text_stress, R.string.text_focus, R.string.text_peace)
+        const val MILESTONE_MS = 1800L
+        val FLOAT_LINES = intArrayOf(R.string.float_0, R.string.float_1, R.string.float_2, R.string.float_3, R.string.float_4, R.string.float_5, R.string.float_6, R.string.float_7, R.string.float_8, R.string.float_9, R.string.float_10, R.string.float_11)
+
+        /** Warm floating-text tints (Looks.TINTS): warm white, pale gold, soft amber, light peach, pale jade. */
+        val TINTS = listOf(Color(1f, 0.97f, 0.9f), Color(1f, 0.9f, 0.58f), Color(1f, 0.78f, 0.48f), Color(1f, 0.82f, 0.74f), Color(0.82f, 1f, 0.86f))
+        val GOLD = Color(0.98f, 0.78f, 0.3f)
+        val AMBER = Color(1f, 0.7f, 0.35f)
     }
 }

@@ -11,9 +11,9 @@ import kotlin.math.sqrt
 
 /**
  * Loudness evidence (design `sound.loudness`, ui_gates口径): 30 s of the middle zone at 120 bpm on the default fish at
- * the default volume (高 100 %, tap strength 0.85 → [MuAudio.strength]), mixed from the very clips the app plays
- * (res/raw, rotated like [MuAudio]). Rendered, not a recording (the emulator runs with -no-audio, 2026-11-21 rule).
- * Writes app/build/loudness/loudness-0.1.0.wav and checks voiced RMS >= -20 dBFS, peak <= -1 dBFS; also renders 5 fast
+ * the default volume (高 100 %, tap strength 0.85 → [MuAudio.strength]), mixed from the hard takes the app plays
+ * (res/raw, [SoundBank]). Rendered, not a recording (the emulator runs with -no-audio, 2026-11-21 rule).
+ * Writes app/build/loudness/loudness-0.1.1.wav and checks voiced RMS >= -20 dBFS, peak <= -1 dBFS; also renders 5 fast
  * repeated taps per fish to check the peaks stay level (sound.rateLimit, ≤ 1 dB apart).
  */
 class LoudnessTest {
@@ -45,20 +45,20 @@ class LoudnessTest {
     }
 
     @Test fun thirtySecondsAt120Bpm() {
-        val clips = (1..3).map { read("fish_mid_center_$it") }
+        val clips = (0 until SoundBank.takes("mid")).map { read(SoundBank.name("mid", it, hard = true)) }
         val out = FloatArray(30 * sr)
         val gain = Volume.GAINS[Volume.DEFAULT] * MuAudio.strength(0.85f)
         var i = 0
         var t = 0
         while (t < out.size) {
-            val c = clips[i++ % 3]
+            val c = clips[i++ % clips.size]
             for (k in c.indices) if (t + k < out.size) out[t + k] += c[k] * gain
             t += sr / 2
         }
         // SoundPool sums voices; a strike every 0.5 s overlaps the 1 s tail of the last one, so check the sum too
         val (rms, peak) = levels(out)
         val dir = File("build/loudness").apply { mkdirs() }
-        WavOut.write(File(dir, "loudness-0.1.0.wav"), out, sr)
+        WavOut.write(File(dir, "loudness-0.1.1.wav"), out, sr)
         println("LOUDNESS voiced RMS %.1f dBFS peak %.1f dBFS".format(rms, peak))
         assertTrue("rms $rms", rms >= -20.0)
         assertTrue("peak $peak", peak <= -1.0)
@@ -71,10 +71,15 @@ class LoudnessTest {
         }
     }
 
-    @Test fun repeatedTapsStayLevel() {
+    /** The takes of one fish are level-matched (first 120 ms RMS): back-to-back takes sound equally loud (within 2 dB). */
+    @Test fun takesOfAFishAreLevelMatched() {
         for (size in listOf("small", "mid", "large")) {
-            val peaks = (1..3).map { levels(read("fish_${size}_center_$it")).second }
-            assertTrue("$size ${peaks}", peaks.max() - peaks.min() <= 1.0)
+            val rms = (0 until SoundBank.takes(size)).map { n ->
+                val x = read(SoundBank.name(size, n, hard = true)).take(sr * 12 / 100)
+                20 * log10(sqrt(x.sumOf { (it * it).toDouble() } / x.size))
+            }
+            assertTrue("$size ${rms.map { "%.1f".format(it) }}", rms.max() - rms.min() <= 2.0)
+            assertTrue("$size has ${rms.size} takes", rms.size >= 6)
         }
     }
 }

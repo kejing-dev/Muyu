@@ -6,15 +6,14 @@ import android.media.SoundPool
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import io.embodit.muyufish.R
+import io.embodit.muyufish.domain.TakePicker
 import io.embodit.muyufish.domain.Timbre
 import io.embodit.muyufish.domain.Zone
 
 /**
  * The fish's voice (design `sound`): SoundPool, every clip preloaded, 16 voices; when they run out the oldest voice
- * fades out over 80 ms instead of being cut. Clips are CC0 recordings (build/sound-sources.md): per fish 3 centre
- * variants (rotated) and 2 side variants, plus the light count-in "嗒". Each play gets ±2 % pitch; volume = setting ×
- * zone gain (side 0.7) × strike strength. Two sounds are at least [MIN_GAP_MS] apart; faster strikes still count, they
+ * fades out over 80 ms instead of being cut. Clips are CC0 recordings (build/sound-sources.md, [SoundBank]): per fish
+ * several real takes, each in a soft and a hard render, plus the light count-in "嗒" (see [strike]). Two sounds are at least [MIN_GAP_MS] apart; faster strikes still count, they
  * just do not stack (design `sound.rateLimit`). Released on the way to the background and rebuilt on the way back
  * (design `sound.lifecycle`). Main thread.
  */
@@ -23,8 +22,8 @@ class MuAudio(private val context: Context) {
     private val ids = HashMap<String, Int>()
     private var loaded = 0
     private var gain = 1f
-    private val rotate = HashMap<String, Int>()
-    private val rnd = java.util.Random(7)
+    private val pickers = HashMap<String, TakePicker>()
+    private val rnd = kotlin.random.Random(System.nanoTime())
     private var lastPlayMs = 0L
     private val main = Handler(Looper.getMainLooper())
 
@@ -67,7 +66,12 @@ class MuAudio(private val context: Context) {
         gain = g.coerceIn(0f, 1f)
     }
 
-    /** One strike: [sampleNs] = when the input happened (System.nanoTime) for the latency log. Returns false when rate-limited or muted. */
+    /**
+     * One strike (v0.1.1, user「声音不好听，不真实，也没有 variation」): a random recorded take for this fish, never the
+     * same one twice in a row ([TakePicker]); strike strength picks the level and the brightness (hard render ≥ 0.55,
+     * else the darker soft render); ±5 % pitch. The sides of the fish play the soft render, a little lower and quieter.
+     * [sampleNs] = when the input happened (System.nanoTime) for the latency log. Returns false when rate-limited / muted.
+     */
     fun strike(t: Timbre, z: Zone, velocity: Float, sampleNs: Long = System.nanoTime(), source: String = ""): Boolean {
         val p = pool ?: return false
         val now = SystemClock.elapsedRealtime()
@@ -79,19 +83,19 @@ class MuAudio(private val context: Context) {
         if (gain <= 0f) return false
         lastPlayMs = now
         val side = z != Zone.CENTER
-        val key = "${t.id}_${if (side) "side" else "center"}"
-        val n = if (side) 2 else 3
-        val i = (rotate[key] ?: 0) % n
-        rotate[key] = i + 1
-        val id = ids["fish_${key}_${i + 1}"] ?: return false
-        val vol = (gain * (if (side) SIDE_GAIN else 1f) * strength(velocity)).coerceIn(0f, 1f)
-        val rate = 1f + (rnd.nextFloat() * 2f - 1f) * PITCH_JITTER
+        val picker = pickers.getOrPut("${t.id}:${z.id}") { TakePicker(SoundBank.takes(t.id), rnd) }
+        val c = picker.next(velocity)
+        val hard = c.hard && !side
+        val name = SoundBank.name(t.id, c.take, hard)
+        val id = ids[name] ?: return false
+        val vol = (gain * (if (side) SIDE_GAIN else 1f) * c.level).coerceIn(0f, 1f)
+        val rate = (c.rate * (if (side) 0.97f else 1f)).coerceIn(0.5f, 2f)
         makeRoom(now)
         val stream = p.play(id, vol, vol, 1, 0, rate)
-        if (stream != 0) voices.addLast(Voice(stream, now, if (side) 450 else 1000, vol))
+        if (stream != 0) voices.addLast(Voice(stream, now, 1200, vol))
         played++
         val latMs = (System.nanoTime() - sampleNs) / 1e6
-        MuLog.i(MuLog.f("MU/AUDIO strike %s %s v=%.2f vol=%.2f rate=%.3f lat=%.1fms src=%s", t.id, z.id, velocity, vol, rate, latMs, source))
+        MuLog.i(MuLog.f("MU/AUDIO strike %s %s take=%d %s v=%.2f vol=%.2f rate=%.3f lat=%.1fms src=%s", t.id, z.id, c.take + 1, if (hard) "hard" else "soft", velocity, vol, rate, latMs, source))
         return true
     }
 
@@ -143,29 +147,11 @@ class MuAudio(private val context: Context) {
         const val MIN_GAP_MS = 60L
         const val SIDE_GAIN = 0.7f
         const val TICK_GAIN = 0.35f
-        const val PITCH_JITTER = 0.02f
 
-        /** Strike strength → playback level: soft taps are quieter, never silent (0.3 → 0.62, 1 → 1). */
-        fun strength(v: Float): Float = 0.45f + 0.55f * v.coerceIn(0f, 1f)
+        /** Strike strength → playback level (TakePicker.level: 0.3 → 0.55, 1 → 1). */
+        fun strength(v: Float): Float = TakePicker.level(v)
 
-        val CLIPS: List<Pair<String, Int>> =
-            listOf(
-                "fish_small_center_1" to R.raw.fish_small_center_1,
-                "fish_small_center_2" to R.raw.fish_small_center_2,
-                "fish_small_center_3" to R.raw.fish_small_center_3,
-                "fish_small_side_1" to R.raw.fish_small_side_1,
-                "fish_small_side_2" to R.raw.fish_small_side_2,
-                "fish_mid_center_1" to R.raw.fish_mid_center_1,
-                "fish_mid_center_2" to R.raw.fish_mid_center_2,
-                "fish_mid_center_3" to R.raw.fish_mid_center_3,
-                "fish_mid_side_1" to R.raw.fish_mid_side_1,
-                "fish_mid_side_2" to R.raw.fish_mid_side_2,
-                "fish_large_center_1" to R.raw.fish_large_center_1,
-                "fish_large_center_2" to R.raw.fish_large_center_2,
-                "fish_large_center_3" to R.raw.fish_large_center_3,
-                "fish_large_side_1" to R.raw.fish_large_side_1,
-                "fish_large_side_2" to R.raw.fish_large_side_2,
-                "tick" to R.raw.tick,
-            )
+        val CLIPS: List<Pair<String, Int>>
+            get() = SoundBank.CLIPS
     }
 }

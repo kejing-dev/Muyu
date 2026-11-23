@@ -78,12 +78,12 @@ data class UiState(
             }
 }
 
-/** A floating text the scene shows above the fish. */
+/** A floating text the scene shows above the fish (v0.1.1: varied lines, looks, combo tags, milestones). */
 sealed interface FloatReq {
     val big: Boolean
 
-    /** One of the six presets (0…5). */
-    data class Preset(val index: Int, override val big: Boolean) : FloatReq
+    /** A pool line ([io.embodit.muyufish.domain.FloatPool], strings float_<line>) with its own look; [comboTag] = the fast-streak count shown under it. */
+    data class Text(val line: Int, override val big: Boolean, val look: io.embodit.muyufish.domain.FloatLook, val comboTag: Int? = null) : FloatReq
 
     /** A judged beat: 0 准, −1 早了, +1 晚了. */
     data class Judge(val dir: Int) : FloatReq {
@@ -92,6 +92,11 @@ sealed interface FloatReq {
 
     /** The result score (big, stays 2 s at the top). */
     data class Score(val score: Int) : FloatReq {
+        override val big = true
+    }
+
+    /** Today's count reached a milestone (10, 33, 108 …): big gold, a ring and a flash. */
+    data class Milestone(val count: Int) : FloatReq {
         override val big = true
     }
 }
@@ -347,9 +352,22 @@ object MuController {
         val req: FloatReq =
             when (hit) {
                 is BeatHit.Matched -> FloatReq.Judge(if (hit.mark == Mark.GOOD) 0 else if (hit.e < 0) -1 else 1)
-                else -> FloatReq.Preset(s.prefs.floatText, big)
+                else -> {
+                    val line = io.embodit.muyufish.domain.FloatPool.fixedLine(s.prefs.floatText) ?: linePick.next()
+                    val fast = nowMs - lastStrikeMs <= io.embodit.muyufish.domain.ComboTag.FAST_GAP_MS
+                    fastCombo = if (fast) fastCombo + 1 else 1
+                    val tag = fastCombo.takeIf { !s.beatRunning && io.embodit.muyufish.domain.ComboTag.shows(it) }
+                    FloatReq.Text(line, big, io.embodit.muyufish.domain.Looks.next(rnd, tintPick, fastCombo), tag)
+                }
             }
+        lastStrikeMs = nowMs
         if (floats.size < 12) floats.addLast(req)
+        if (io.embodit.muyufish.domain.Milestones.hit(tally.today)) {
+            milestoneAtMs = android.os.SystemClock.elapsedRealtime()
+            milestoneGrand = io.embodit.muyufish.domain.Milestones.grand(tally.today)
+            floats.addLast(FloatReq.Milestone(tally.today))
+            MuLog.i("MU/MILESTONE today=${tally.today} grand=$milestoneGrand")
+        }
         val wasWelcome = s.welcome
         if (wasWelcome) markWelcomeSeen()
         set("strike") {
@@ -363,6 +381,18 @@ object MuController {
         MuLog.i("MU/STRIKE zone=${zone.id} v=${"%.2f".format(velocity)} src=$source sounded=$sounded big=$big today=${tally.today} total=${tally.total}")
         return Outcome(true, sounded, big, hit)
     }
+
+    private val rnd = kotlin.random.Random(System.nanoTime())
+    private val linePick = io.embodit.muyufish.domain.NoRepeat(io.embodit.muyufish.domain.FloatPool.SIZE, rnd)
+    private val tintPick = io.embodit.muyufish.domain.NoRepeat(io.embodit.muyufish.domain.Looks.TINTS, rnd)
+    private var lastStrikeMs = Long.MIN_VALUE / 2
+    private var fastCombo = 0
+
+    /** When the last milestone happened (the scene flashes the lamp / spot and grows a ring for ~1 s). */
+    var milestoneAtMs = 0L
+        private set
+    var milestoneGrand = false
+        private set
 
     /** Debug `combo 9`. */
     fun setCombo(n: Int) = tally.setCombo(n, SystemClock.elapsedRealtimeNanos() / 1_000_000L)

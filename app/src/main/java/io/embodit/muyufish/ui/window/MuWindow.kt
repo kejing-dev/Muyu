@@ -205,7 +205,8 @@ private fun WelcomePage() {
 
 // ================================================================================================ S02 tap
 
-private val TEXTS = listOf(R.string.text_merit, R.string.text_worry, R.string.text_luck, R.string.text_stress, R.string.text_focus, R.string.text_peace)
+/** 0 = rotate through the whole pool (default, v0.1.1); 1…5 = one fixed line (FloatPool.fixedLine). */
+private val TEXTS = listOf(R.string.text_rotate, R.string.text_merit, R.string.text_worry, R.string.text_luck, R.string.text_stress, R.string.text_peace)
 
 @Composable
 private fun TapPage(state: UiState) {
@@ -464,7 +465,7 @@ private fun SettingsPage(state: UiState) {
     }
 }
 
-private const val VERSION = "v0.1.0"
+private const val VERSION = "v0.1.1"
 
 /** 怎么操作 (B19): one line per main action, hands and controller (strings how_to_*). */
 @Composable
